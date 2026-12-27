@@ -53,8 +53,8 @@ class MultiHeadSelfAttention(torch.nn.Module):
 
         if mask is None: 
             query_len = query.size(-2)
-            key_len = query.size(-2)
-            mask = torch.tril(torch.ones(query_len, key_len, dtype=torch.bool))
+            key_len = key.size(-2)
+            mask = torch.tril(torch.ones(query_len, key_len, device=x.device, dtype=torch.bool))
 
         if token_positions is not None:
             q_rot = self.rope(query, token_positions)

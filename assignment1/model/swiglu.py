@@ -1,6 +1,7 @@
 import torch as torch
 import torch.nn as nn
 from cs336_basics.model.linear import Linear
+from cs336_basics.model.function import silu
 
 
 class SWIGlu(nn.Module):
@@ -19,7 +20,7 @@ class SWIGlu(nn.Module):
 
 
     def silu(self, x : torch.Tensor) -> torch.Tensor: 
-        return x * torch.sigmoid(x)
+        return silu(x)
     
     def forward(self, x: torch.Tensor) -> torch.Tensor:  # x (batch, sequence, d_model)
         gate = self.w1(x)

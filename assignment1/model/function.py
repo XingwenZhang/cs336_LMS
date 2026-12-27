@@ -23,3 +23,6 @@ def cross_entropy(logits: torch.Tensor, target: torch.Tensor):
     selected_log_probs = log_probs[range(n), target]
 
     return -selected_log_probs.mean()
+
+def silu(x: torch.Tensor) -> torch.Tensor:
+    return x * torch.sigmoid(x)

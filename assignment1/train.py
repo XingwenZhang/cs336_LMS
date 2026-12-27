@@ -52,10 +52,10 @@ def train(args: argparse.Namespace) -> None:
     model: nn.Module = TransformerLM(
         vocab_size=args.vocab_size, 
         context_length=args.context_length,
-        d_model=args.d_model,
+        d_model=args.embedding_dim,
         num_layers=args.num_layers, 
         num_heads=args.num_heads, 
-        d_ff=args.d_ff,
+        d_ff=args.hidden_dim,
         rope_theta=args.rope_theta
     ).to(device)
     
@@ -194,6 +194,10 @@ if __name__ == "__main__":
     parser.add_argument("--save_freq", type=int, default=1, help="Save checkpoints every X epochs")
     parser.add_argument("--use_wandb", action="store_true", help="Enable Weights and Biases tracking")
     parser.add_argument("--wandb_project", type=str, default="llm-memmap-approach-A", help="Wandb project name")
+
+    parser.add_argument("--num_layers", type=int, default=4, help="Number of transformer block")
+    parser.add_argument("--num_heads", type=int, default=16, help="Number of attention head")
+    parser.add_argument("--rope_theta", type=float, default=10000, help="Number of rope")
 
     args: argparse.Namespace = parser.parse_args()
     train(args)
