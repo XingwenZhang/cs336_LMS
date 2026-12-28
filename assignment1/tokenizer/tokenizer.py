@@ -3,6 +3,7 @@ from cs336_basics.common.constants import ENCODE_FORMAT, PAT
 
 from itertools import pairwise
 from typing import Iterable, Iterator
+from functools import lru_cache
 
 import json
 import regex as re
@@ -11,13 +12,13 @@ class Tokenizer:
 
     def __init__(self, vocab: dict[int, bytes], merges: list[tuple[bytes, bytes]], special_tokens: list[str] | None = None):
         self.format = 'utf-8'
-        self.vocab = vocab 
-        self.token_to_id = {token: id for id, token in self.vocab.items()}
+        self.vocab = vocab.copy() 
         self.merges = merges
         self.merges_with_rank = {pair : i for i, pair in enumerate(self.merges)}
         self.special_tokens = special_tokens
         if special_tokens:
-            self._append_vocab(vocab, special_tokens)
+            self._append_vocab(self.vocab, special_tokens)
+        self.token_to_id = {token: id for id, token in self.vocab.items()}
     
     @classmethod
     def from_files(cls, vocab_filepath, merges_filepath, special_tokens=None):
@@ -46,33 +47,29 @@ class Tokenizer:
         # split by special token 
         for is_special, piece in split_keep_special(text, self.special_tokens):
             if is_special:
-                encoded_seqs.append(self.token_to_id.get(piece.encode(ENCODE_FORMAT)))
+
+                encoded_seqs.append(self.token_to_id[(piece.encode(ENCODE_FORMAT))])
             else:
-                 for m in re.finditer(PAT, piece):
+                for m in re.finditer(PAT, piece):
                     pretoken = m.group()
                     # Normal seqs needs to encode by the order of merge
                     encoded_tokens = self._encode_with_rank(pretoken)
-                    encoded_seqs.extend(self.token_to_id.get(token) for token in encoded_tokens)
+                    encoded_seqs.extend(self.token_to_id[(token)] for token in encoded_tokens)
 
         return encoded_seqs
     
     def encode_iterable(self, iterable: Iterable[str]) -> Iterator[int]:
 
         for text in iterable: 
-            for is_special, piece in split_keep_special(text, self.special_tokens):
-                if is_special:
-                    yield self.token_to_id.get(piece.encode(ENCODE_FORMAT))
-                else:
-                    # Normal seqs needs to encode by the order of merge
-                    encoded_tokens = self._encode_with_rank(piece)
-                    yield from (self.token_to_id.get(token) for token in encoded_tokens)
+            yield from self.encode(text)
     
     def decode(self, ids: list[int]) -> str:
-        decode_tokens = [self.vocab.get(id) for id in ids]
+        decode_tokens = [self.vocab[id] for id in ids]
         text_bytes = b''.join(decode_tokens)
 
         return text_bytes.decode(ENCODE_FORMAT, errors='replace')
-    
+
+    @lru_cache(maxsize = 10000)
     def _encode_with_rank(self, piece: str) -> list[bytes]:
         raw_bytes = piece.encode(ENCODE_FORMAT)
         encoded_tokens = [bytes([b]) for b in raw_bytes]
