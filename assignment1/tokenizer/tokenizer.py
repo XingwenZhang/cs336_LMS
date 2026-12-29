@@ -1,5 +1,6 @@
 from cs336_basics.tokenizer.train_bpe import split_keep_special
 from cs336_basics.common.constants import ENCODE_FORMAT, PAT
+from cs336_basics.tokenizer.serialization import load_tokenizer_data
 
 from itertools import pairwise
 from typing import Iterable, Iterator
@@ -22,22 +23,7 @@ class Tokenizer:
     
     @classmethod
     def from_files(cls, vocab_filepath, merges_filepath, special_tokens=None):
-        with open(vocab_filepath, 'r', encoding=ENCODE_FORMAT) as file: 
-            raw_vocab = json.load(file)
-            vocab = {int(k): v.encode(ENCODE_FORMAT) for k, v in raw_vocab.items()}
-
-        merges = []
-        with open(merges_filepath, 'r', encoding=ENCODE_FORMAT) as f:
-            for line in f:
-                line = line.strip()
-                # 跳过空行或注释（如 #version: 0.2）
-                if not line or line.startswith('#'):
-                    continue
-                    
-                # 假设每行是以空格分隔的两个 token 字符串，例如： "e r"
-                parts = line.split()
-                if len(parts) == 2:
-                    merges.append((parts[0].encode(ENCODE_FORMAT), parts[1].encode(ENCODE_FORMAT)))
+        vocab, merges = load_tokenizer_data(vocab_filepath, merges_filepath)
 
         return cls(vocab, merges, special_tokens)
     
