@@ -1,7 +1,8 @@
 from itertools import pairwise
 import regex as re
-from collections import Counter
+from collections import Counter, defaultdict
 from cs336_basics.common.constants import PAT, ENCODE_FORMAT
+from cs336_basics.tokenizer.chunking import find_chunk_boundaries
 
 
 def train_bpe(input_path : str, 
@@ -12,43 +13,50 @@ def train_bpe(input_path : str,
     if vocab_size < 256 + len(special_tokens):
         raise("Invalid vocab size")
 
+    desired_chunk_nums = 16
     
     # Return 
     # vocab:dict[tokenId, bytes]; merges:list[tuple[bytes, bytes]]
-
-    with open(input_path, 'r', encoding='utf-8') as file: 
-        content = file.read() 
-        
-    normal_seqs = pre_tokenize_content(content, special_tokens)
-
     vocabs = {i : bytes([i]) for i in range(256)} # basic utf-8
-
+    
     index = 256 
 
     for special_token in special_tokens:
         vocabs[index] = special_token.encode(ENCODE_FORMAT)
         index += 1
-    
+
+    normal_seqs_counter = Counter()
+
+    with open(input_path, 'rb') as f: 
+        boundaries = find_chunk_boundaries(f, desired_chunk_nums, b"<|endoftext|>")
+        
+        # The following is a serial implementation, but you can parallelize this
+        # by sending each start/end pair to a set of processes.
+        for start, end in zip(boundaries[:-1], boundaries[1:]):
+            f.seek(start)
+            chunk = f.read(end - start).decode("utf-8", errors="ignore")
+        
+            normal_seqs_counter.update(pre_tokenize_content(chunk, special_tokens))
 
     available_size = vocab_size - index
-    
-    merges = merge(normal_seqs, available_size, index, vocabs)
+
+    merges = merge(normal_seqs_counter, available_size, index, vocabs)
 
     return vocabs, merges
 
-def init_pair_count(seqs_counter: Counter[list[tuple[bytes, ...]]]): 
+def init_pair_count(seqs_counter: Counter[tuple[bytes, ...]]): 
     pair_count = Counter() 
+    pair_seq_inverted_index = defaultdict(set)
     for seq, freq in seqs_counter.items():
-            for pair in pairwise(seq):
-                pair_count[pair] += freq 
-    return pair_count
+        for pair in pairwise(seq):
+            pair_count[pair] += freq 
+            pair_seq_inverted_index[pair].add(seq)
+    return pair_count, pair_seq_inverted_index
 
-def merge(seqs: list[tuple[bytes, ...]], available_size: int, index: int, vocabs: dict[int, bytes]):
+def merge(seqs_counter: Counter[tuple[bytes, ...]], available_size: int, index: int, vocabs: dict[int, bytes]):
 
     merges = []
-
-    seqs_counter = Counter(seqs)
-    pair_count = init_pair_count(seqs_counter)
+    pair_count, pair_seq_inverted_index = init_pair_count(seqs_counter)
 
     for _ in range(available_size):
 
@@ -60,19 +68,21 @@ def merge(seqs: list[tuple[bytes, ...]], available_size: int, index: int, vocabs
 
         # Replace the existing seqs 
         left, right = best_pair
-        merged_token = left + right
+        merged_token = left + right # Bytes plus is equal to concat
         
         merges.append(best_pair)
         vocabs[index] = merged_token
         index += 1
-        new_sequences_counter = Counter() 
+        # new_sequences_counter = Counter() 
+        best_pair_seqs = pair_seq_inverted_index[best_pair].copy() 
 
-        for seq, freq in seqs_counter.items():
-            n = len(seq)
-            i = 0
-            buffer = None
+        for seq in best_pair_seqs:
+            freq = seqs_counter[seq]
+            n = len(seq) 
+            i = 0 
+            buffer = None 
 
-            while i < n:
+            while i < n: 
                 if i + 1 < n and seq[i] == left and seq[i + 1] == right:
                     if buffer is None:
                         buffer = list(seq[:i])
@@ -83,28 +93,26 @@ def merge(seqs: list[tuple[bytes, ...]], available_size: int, index: int, vocabs
                         buffer.append(seq[i])
                     i += 1
 
-            if buffer is None:
-                new_sequences_counter[seq] += freq
-            else:
-                new_seq = tuple(buffer)
-                new_sequences_counter[new_seq] += freq
+            # update seqs_counter, pair_counter, pair_seq_inverted_index 
+            new_seq = tuple(buffer)
+            seqs_counter[new_seq] += freq 
+            del seqs_counter[seq]
 
-                for pair in pairwise(new_seq):
-                    pair_count[pair] += freq
-                for pair in pairwise(seq):
-                    pair_count[pair] -= freq 
-                    if pair_count[pair] <= 0:
-                        del pair_count[pair]
-
-        seqs_counter = new_sequences_counter
+            for pair in pairwise(new_seq):
+                pair_count[pair] += freq
+                pair_seq_inverted_index[pair].add(new_seq)
+            for pair in pairwise(seq):
+                pair_count[pair] -= freq 
+                pair_seq_inverted_index[pair].discard(seq)
+                if pair_count[pair] <= 0:
+                    del pair_count[pair]
+                    del pair_seq_inverted_index[pair]
     
     return merges
 
 
 def pre_tokenize_content(content: str, special_tokens: list[str]):
-    normal_sequences = []
-    
-
+    normal_sequences_counter = Counter()
     for is_special, piece in split_keep_special(content, special_tokens):
         if is_special:
             continue
@@ -112,9 +120,9 @@ def pre_tokenize_content(content: str, special_tokens: list[str]):
         for m in re.finditer(PAT, piece):
             pretoken = m.group()
             byte_seq = tuple(bytes([b]) for b in pretoken.encode(ENCODE_FORMAT))
-            normal_sequences.append(byte_seq)
+            normal_sequences_counter[byte_seq] += 1
 
-    return normal_sequences
+    return normal_sequences_counter
 
 
 def split_keep_special(content: str, special_tokens: list[str]):
